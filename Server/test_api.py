@@ -51,6 +51,26 @@ def case2_signup_duplicate():
           "status=%d body=%s" % (r.status_code, r.text))
 
 
+def case3_login_ok():
+    r = post("/login", {"user_id": USER_ID, "passwd": PASSWD})
+    body = r.json() if r.status_code == 200 else {}
+    ok = (
+        r.status_code == 200
+        and body.get("result") == "ok"
+        and body.get("nickname") == NICKNAME
+        and body.get("level") == 1
+    )
+    check("3. 올바른 비밀번호로 로그인", ok,
+          "status=%d body=%s" % (r.status_code, r.text))
+
+
+def case4_login_wrong_password():
+    r = post("/login", {"user_id": USER_ID, "passwd": WRONG_PASSWD})
+    ok = r.status_code == 401 and r.json().get("reason") == "invalid_login"
+    check("4. 틀린 비밀번호 거부", ok,
+          "status=%d body=%s" % (r.status_code, r.text))
+
+
 def main():
     print("대상 서버: " + BASE)
     print("테스트 계정: " + USER_ID)
@@ -62,6 +82,8 @@ def main():
         sys.exit(1)
 
     case2_signup_duplicate()
+    case3_login_ok()
+    case4_login_wrong_password()
 
     print("-" * 48)
     if failures:

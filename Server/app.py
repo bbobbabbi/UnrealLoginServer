@@ -73,5 +73,40 @@ def signup():
         return fail("server_error", 500)
 
 
+@app.post("/login")
+def login():
+    try:
+        body = request.get_json(silent=True) or {}
+        user_id = (body.get("user_id") or "").strip()
+        passwd = body.get("passwd") or ""
+
+        if not user_id or not passwd:
+            return fail("bad_request", 400)
+
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT nickname, level FROM users"
+                    " WHERE user_id = %s AND passwd = %s",
+                    (user_id, hash_password(passwd)),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+
+        if row is None:
+            return fail("invalid_login", 401)
+
+        return jsonify({
+            "result": "ok",
+            "nickname": row["nickname"],
+            "level": row["level"],
+        })
+    except Exception:
+        app.logger.exception("login failed")
+        return fail("server_error", 500)
+
+
 if __name__ == "__main__":
     app.run(host=SERVER_HOST, port=SERVER_PORT)
