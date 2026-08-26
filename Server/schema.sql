@@ -1,0 +1,12 @@
+CREATE DATABASE IF NOT EXISTS logindata
+  DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+USE logindata;
+
+CREATE TABLE IF NOT EXISTS users (
+  idx      INT AUTO_INCREMENT PRIMARY KEY,
+  user_id  VARCHAR(32) NOT NULL UNIQUE,
+  passwd   CHAR(64)    NOT NULL,
+  nickname VARCHAR(32) NOT NULL,
+  level    INT         NOT NULL DEFAULT 1
+);
