@@ -7,19 +7,31 @@
 #include "TitlePC.generated.h"
 
 
+class ULoginWidget;
 class UTitleWidgetBase;
 
 /**
- * 
+ *
  */
 UCLASS()
 class L20260713_DAY03_API ATitlePC : public APlayerController
 {
 	GENERATED_BODY()
-	
+
 public:
 	virtual void BeginPlay() override;
 
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI")
 	TObjectPtr<UTitleWidgetBase> TitleWidgetInstance;
+
+	UPROPERTY()
+	TObjectPtr<ULoginWidget> LoginWidgetInstance;
+
+private:
+	UFUNCTION()
+	void HandleLoginResult(bool bSuccess, const FString& Message);
+
+	void ShowTitleWidget();
 };
