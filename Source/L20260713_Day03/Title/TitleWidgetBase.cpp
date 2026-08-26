@@ -137,16 +137,22 @@ void UTitleWidgetBase::HandleLoginResult(bool bSuccess, const FString& Message)
 	}
 	bConnectPending = false;
 
-	SetButtonsEnabled(true);
-	ShowStatus(Message);
-
 	if (!bSuccess)
 	{
+		// 실패했을 때만 버튼을 돌려준다. 성공하면 곧바로 이동하므로 잠근 채로 둔다.
+		SetButtonsEnabled(true);
+		ShowStatus(Message);
 		return;
 	}
 
+	// 성공하면 환영 문구에 머무르지 않고 바로 접속한다.
+	const FString IP = ServerIP ? ServerIP->GetText().ToString() : FString();
+	ShowStatus(FString::Printf(TEXT("%s 접속 중..."), *IP));
+
+	UE_LOG(LogTemp, Log, TEXT("[Title] 로그인 성공, %s 로 이동"), *IP);
+
 	UGameplayStatics::OpenLevel(GetWorld(),
-		FName(ServerIP->GetText().ToString()),
+		FName(IP),
 		true,
 		TEXT("Key=100")
 	);
@@ -155,6 +161,12 @@ void UTitleWidgetBase::HandleLoginResult(bool bSuccess, const FString& Message)
 void UTitleWidgetBase::StartServer()
 {
 	SaveData();
+
+	// 이동이 시작되면 버튼을 잠근다. Connect가 건 접속과 겹치면 엔진이 크래시한다.
+	SetButtonsEnabled(false);
+	ShowStatus(TEXT("Lobby 여는 중..."));
+
+	UE_LOG(LogTemp, Log, TEXT("[Title] Lobby 를 Listen 으로 연다"));
 
 	UGameplayStatics::OpenLevel(GetWorld(),
 		TEXT("Lobby"),
@@ -169,10 +181,18 @@ void UTitleWidgetBase::ConnectServer()
 
 	const FString ID = UserID ? UserID->GetText().ToString() : FString();
 	const FString PW = Password ? Password->GetText().ToString() : FString();
+	const FString IP = ServerIP ? ServerIP->GetText().ToString() : FString();
 
 	if (ID.IsEmpty() || PW.IsEmpty())
 	{
 		ShowStatus(TEXT("ID와 비밀번호를 입력하세요."));
+		return;
+	}
+
+	// 비어 있으면 OpenLevel이 조용히 실패해 화면에 그대로 머문다.
+	if (IP.IsEmpty())
+	{
+		ShowStatus(TEXT("서버 IP를 입력하세요."));
 		return;
 	}
 
