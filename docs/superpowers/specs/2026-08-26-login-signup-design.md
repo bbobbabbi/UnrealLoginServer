@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS users (
 Server/
   app.py            # Flask 앱, DB 헬퍼, 라우트 2개
   schema.sql        # 위 3장의 DDL
-  requirements.txt  # flask, pymysql
+  requirements.txt  # flask, pymysql, requests
   test_api.py       # 검증 스크립트
 ```
 
@@ -125,10 +125,14 @@ DB_PORT = 3306
 DB_USER = "root"
 DB_PASSWORD = "1234567890"
 DB_NAME = "logindata"
+DB_CHARSET = "utf8mb4"
 
 SERVER_HOST = "0.0.0.0"
 SERVER_PORT = 5000
 ```
+
+`DB_CHARSET`을 빠뜨리면 pymysql이 기본 latin1로 접속해 한글 닉네임이 깨진 채 저장된다.
+테이블이 utf8mb4여도 커넥션 charset이 다르면 소용없다.
 
 `0.0.0.0` 바인딩은 같은 네트워크의 다른 PC에서 접속할 수 있게 하기 위한 것이다. 로컬만
 쓴다면 `127.0.0.1`로 바꿔도 된다.
@@ -141,6 +145,9 @@ SERVER_PORT = 5000
 - 모든 쿼리는 파라미터 바인딩(`%s`)을 쓴다. 문자열 포매팅으로 SQL을 만들지 않는다.
 - 비밀번호는 `hashlib.sha256(passwd.encode("utf-8")).hexdigest()`로 해싱해 저장/비교한다.
 - 커넥션은 요청마다 열고 닫는다. 커넥션 풀은 이 규모에서 불필요하다.
+- `pymysql.connect(..., charset=DB_CHARSET)`로 커넥션 인코딩을 명시한다.
+- 응답은 `app.json.ensure_ascii = False`로 설정해 한글을 그대로 내보낸다. 이스케이프된
+  `\uXXXX`도 유효한 JSON이라 클라이언트 파싱에는 지장이 없지만, 서버 로그를 읽을 수 있어야 한다.
 - 라우트 전체를 `try/except`로 감싸고 예외는 `server_error`(500)로 변환한다. 예외 내용은
   서버 콘솔에만 남기고 응답 본문에 노출하지 않는다.
 
@@ -206,7 +213,11 @@ void SendJsonRequest(
 
 `SendJsonRequest`의 책임:
 
-- `Content-Type: application/json` 헤더 설정, POST, 본문 직렬화.
+- `Content-Type: application/json; charset=utf-8` 헤더 설정, POST, 본문 직렬화.
+  본문은 `SetContentAsString`으로 넣는다. 이 함수가 FString을 UTF-8로 변환하므로 한글
+  닉네임이 그대로 전달된다.
+- `SetTimeout(10.f)` — 서버가 응답하지 않을 때 요청이 무한정 매달리지 않게 한다. 타임아웃도
+  `bConnectedSuccessfully == false`로 콜백에 들어온다.
 - 응답 도착 시 `bConnectedSuccessfully`가 false면 `FailReason = "connection_failed"`.
 - 본문을 JSON으로 파싱하고 `result` 필드를 확인. `"ok"`면 `bOk = true`, 아니면 `reason`을
   `FailReason`으로 전달. 파싱 실패도 `"server_error"`로 처리한다.
@@ -217,6 +228,10 @@ void SendJsonRequest(
 
 `bRequestInFlight`는 요청 중복 전송을 막는다. 요청 시작 시 true, 콜백 진입 시 false.
 이미 true면 새 요청을 무시한다.
+
+`WebServerURL`은 코드에 기본값으로 박아둔다. 다른 PC의 서버에 붙어야 한다면 이 값을 직접
+고쳐야 한다. `UTitleWidgetBase`의 `ServerIP` 입력창은 언리얼 게임 서버(레벨 Join) 주소이지
+로그인 서버 주소가 아니므로 재사용하지 않는다.
 
 ### 6.3 `ULoginWidget` (신규, C++ 전용)
 
@@ -267,6 +282,10 @@ TSharedRef<SWidget> ULoginWidget::RebuildWidget()
 - 로그인: ID 또는 PW가 비어 있으면 "ID와 비밀번호를 입력하세요."
 - 회원가입: 위 조건 + 닉네임이 비어 있으면 "닉네임을 입력하세요."
 
+요청 진행 중 표시 — 요청을 보내는 순간 두 버튼을 `SetIsEnabled(false)`로 바꾸고 `ResultText`에
+"요청 중..."을 표시한다. 결과 핸들러에서 되돌린다. 서브시스템의 `bRequestInFlight`는 중복
+전송을 막는 실제 방어선이고, 이쪽은 사용자에게 상태를 보여주기 위한 것이다. 둘 다 필요하다.
+
 `HandleSignupResult(true, ...)` 시에는 화면을 전환하지 않는다. "회원가입 완료. 로그인하세요."를
 표시하고 그대로 로그인 화면에 머문다.
 
@@ -283,7 +302,24 @@ BeginPlay
 로그인 성공 통지 수신
   ├─ LoginWidget->RemoveFromParent()
   └─ ShowTitleWidget()   // 기존 WBP_Title 생성 코드를 이 함수로 이동
+
+EndPlay
+  └─ Subsystem->OnLoginResult 구독 해제
 ```
+
+로그인 위젯 생성은 블루프린트 애셋 경로를 쓰지 않는다:
+
+```cpp
+LoginWidgetInstance = CreateWidget<ULoginWidget>(this, ULoginWidget::StaticClass());
+```
+
+기존 `WBP_Title` 생성 코드(`FSoftClassPath` + `TryLoadClass`)는 `ShowTitleWidget()`으로
+그대로 옮기기만 한다.
+
+`EndPlay`에서의 구독 해제가 필요한 이유: `UDataGameInstanceSubsystem`은 GameInstance 수명이라
+레벨을 이동해도 살아있지만 `ATitlePC`는 파괴된다. 해제하지 않으면 죽은 객체를 가리키는 바인딩이
+서브시스템에 남는다. 언리얼의 dynamic 델리게이트는 약참조라 즉시 크래시하지는 않지만, 레벨을
+왕복하면 바인딩이 중복 누적된다.
 
 `ULoginWidget`과 `ATitlePC`가 둘 다 `OnLoginResult`를 구독한다. 위젯은 메시지 표시를,
 컨트롤러는 화면 전환을 담당한다. 멀티캐스트 델리게이트이므로 중간 전달자가 필요 없다.
@@ -317,13 +353,52 @@ BeginPlay
 | 상황 | 처리 |
 |---|---|
 | 서버 미기동 / 네트워크 단절 | `bConnectedSuccessfully == false` → "서버에 연결할 수 없습니다." |
+| 서버 응답 지연 | `SetTimeout(10.f)` 초과 시 연결 실패와 같은 경로로 처리 |
+| 레벨 이동 후 서브시스템에 죽은 바인딩 잔존 | `ATitlePC::EndPlay`에서 구독 해제 |
 | 응답이 JSON이 아님 | 파싱 실패 → `server_error` 취급 |
 | MySQL 미기동 | 서버가 500 `server_error` 반환 |
 | 요청 중 버튼 재클릭 | `bRequestInFlight`로 무시 |
 | 입력값 누락 | 클라이언트에서 즉시 차단, 요청 보내지 않음 |
 | 위젯 제거 후 응답 도착 | `NativeDestruct`에서 델리게이트 해제 |
 
-## 9. 검증 기준
+## 9. 사전 준비 및 실행 순서
+
+### 확인된 환경 (2026-08-26 기준)
+
+| 항목 | 상태 |
+|---|---|
+| Python | 3.14.5 설치됨 |
+| Flask / pymysql | **미설치** — 설치 필요 |
+| MySQL 서버 | 3306 LISTENING (실행 중) |
+| `mysql` CLI | **PATH에 없음** |
+| 포트 5000 | 사용 가능 |
+
+### 1회성 준비
+
+1. 패키지 설치:
+   ```
+   python -m pip install -r Server/requirements.txt
+   ```
+
+2. 스키마 적용 — `mysql` CLI가 PATH에 없으므로 둘 중 하나를 쓴다:
+   - **MySQL Workbench에서 `Server/schema.sql`을 열어 실행** (권장. `docs/table.png`가
+     Workbench 화면이므로 이미 설치되어 있다.)
+   - 또는 `mysql.exe`의 전체 경로를 지정:
+     `"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p < Server\schema.sql`
+
+3. `.gitignore`에 `__pycache__/` 한 줄 추가. Python 캐시가 커밋되지 않게 한다.
+
+### 매번 실행 순서
+
+1. MySQL 서버가 떠 있는지 확인한다.
+2. Flask 서버를 띄운다: `python Server/app.py`
+   콘솔에 `Running on http://0.0.0.0:5000`이 나오면 정상이다.
+3. 언리얼 에디터에서 PIE를 실행한다.
+
+Flask가 먼저 떠 있어야 로그인이 성공한다. 서버 없이 실행하면 "서버에 연결할 수 없습니다."가
+표시되는데, 이는 8장의 에러 처리가 의도한 동작이며 크래시가 아니다.
+
+## 10. 검증 기준
 
 ### 서버
 
@@ -335,9 +410,17 @@ BeginPlay
 3. 올바른 비밀번호로 로그인 → 200, `nickname`이 가입 시 값과 일치, `level == 1`
 4. 틀린 비밀번호로 로그인 → 401 `reason == "invalid_login"`
 
-테스트 ID에는 타임스탬프 접미사를 붙여 재실행 시 충돌을 피한다. 테스트 행은 DB에 남는다.
+**케이스는 순서대로 실행해야 한다.** 2·3·4번은 1번이 만든 계정을 전제한다. 1번이 실패하면
+나머지를 실행하지 않고 즉시 중단한다.
 
-추가 수동 확인: MySQL에서 `SELECT * FROM users`로 `passwd`가 64자 해시인지 확인한다.
+테스트 ID에는 타임스탬프 접미사를 붙여 재실행 시 충돌을 피한다. 테스트 행은 DB에 남는다.
+`requests`도 `requirements.txt`에 포함한다.
+
+닉네임에는 한글(`"테스트닉"`)을 넣어 인코딩 경로를 함께 검증한다. 3번에서 돌아온 `nickname`이
+글자 그대로 일치해야 한다.
+
+추가 수동 확인: MySQL에서 `SELECT * FROM users`로 `passwd`가 64자 해시인지, 닉네임 한글이
+깨지지 않았는지 확인한다.
 
 ### 언리얼
 
@@ -347,7 +430,7 @@ BeginPlay
 4. 로그인 → Title 화면으로 전환.
 5. 서버를 끈 상태로 로그인 → "서버에 연결할 수 없습니다." 표시, 크래시 없음.
 
-## 10. 범위 밖
+## 11. 범위 밖
 
 이번 작업에 포함하지 않는다:
 
