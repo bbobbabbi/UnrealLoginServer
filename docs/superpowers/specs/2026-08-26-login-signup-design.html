@@ -1026,8 +1026,9 @@ SERVER_PORT = 5000</code></pre>
     <h2><span class="n">06</span><span>언리얼 클라이언트 구현</span></h2>
 
     <h3>6.1 · L20260713_Day03.Build.cs</h3>
-    <p><code>PublicDependencyModuleNames</code>에 <code>"HTTP"</code>, <code>"Json"</code>,
-    <code>"JsonUtilities"</code>를 추가한다.</p>
+    <p><code>PublicDependencyModuleNames</code>에 <code>"HTTP"</code>와 <code>"Json"</code>을
+    추가한다. <code>JsonUtilities</code>는 넣지 않는다 — USTRUCT와 JSON을 자동 변환할 때 필요한
+    모듈인데, 이 구현은 <code>FJsonObject</code>를 직접 다루므로 쓰이지 않는다.</p>
 
     <h3>6.2 · UDataGameInstanceSubsystem 확장</h3>
     <p>이미 <code>UserID</code>, <code>Password</code>, <code>ServerIP</code>를 소유한 계층이므로

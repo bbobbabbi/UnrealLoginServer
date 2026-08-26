@@ -170,7 +170,10 @@ SERVER_PORT = 5000
 
 ### 6.1 `L20260713_Day03.Build.cs`
 
-`PublicDependencyModuleNames`에 `"HTTP"`, `"Json"`, `"JsonUtilities"`를 추가한다.
+`PublicDependencyModuleNames`에 `"HTTP"`와 `"Json"`을 추가한다.
+
+`JsonUtilities`는 넣지 않는다. USTRUCT와 JSON을 자동 변환할 때 필요한 모듈인데, 이 구현은
+`FJsonObject`를 직접 다루므로 쓰이지 않는다.
 
 ### 6.2 `UDataGameInstanceSubsystem` 확장
 
