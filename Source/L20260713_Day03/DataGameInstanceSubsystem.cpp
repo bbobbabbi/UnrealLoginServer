@@ -108,25 +108,33 @@ void UDataGameInstanceSubsystem::RequestLogin(const FString& InID, const FString
 	Body->SetStringField(TEXT("user_id"), InID);
 	Body->SetStringField(TEXT("passwd"), InPW);
 
+	// 응답이 늦는 동안 PIE가 멈추면 서브시스템은 사라지지만 요청은 살아남는다. 약한 참조로 잡는다.
+	TWeakObjectPtr<UDataGameInstanceSubsystem> WeakThis(this);
+
 	SendJsonRequest(TEXT("/login"), Body,
-		[this, InID](bool bOk, const TSharedPtr<FJsonObject>& Json, const FString& FailReason)
+		[WeakThis, InID](bool bOk, const TSharedPtr<FJsonObject>& Json, const FString& FailReason)
 		{
-			bRequestInFlight = false;
+			UDataGameInstanceSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			Self->bRequestInFlight = false;
 
 			if (!bOk)
 			{
-				OnLoginResult.Broadcast(false, ReasonToMessage(FailReason));
+				Self->OnLoginResult.Broadcast(false, ReasonToMessage(FailReason));
 				return;
 			}
 
 			// 브로드캐스트 전에 상태를 먼저 채운다. 구독자가 갱신된 값을 봐야 한다.
-			UserID = InID;
-			Json->TryGetStringField(TEXT("nickname"), Nickname);
-			Json->TryGetNumberField(TEXT("level"), Level);
-			bIsLoggedIn = true;
+			Self->UserID = InID;
+			Json->TryGetStringField(TEXT("nickname"), Self->Nickname);
+			Json->TryGetNumberField(TEXT("level"), Self->Level);
+			Self->bIsLoggedIn = true;
 
-			UE_LOG(LogTemp, Log, TEXT("[Auth] 로그인 성공 %s Lv.%d"), *Nickname, Level);
-			OnLoginResult.Broadcast(true, FString::Printf(TEXT("%s님 환영합니다."), *Nickname));
+			UE_LOG(LogTemp, Log, TEXT("[Auth] 로그인 성공 %s Lv.%d"), *Self->Nickname, Self->Level);
+			Self->OnLoginResult.Broadcast(true, FString::Printf(TEXT("%s님 환영합니다."), *Self->Nickname));
 		});
 }
 
@@ -143,18 +151,25 @@ void UDataGameInstanceSubsystem::RequestSignup(const FString& InID, const FStrin
 	Body->SetStringField(TEXT("passwd"), InPW);
 	Body->SetStringField(TEXT("nickname"), InNickname);
 
+	TWeakObjectPtr<UDataGameInstanceSubsystem> WeakThis(this);
+
 	SendJsonRequest(TEXT("/signup"), Body,
-		[this](bool bOk, const TSharedPtr<FJsonObject>& Json, const FString& FailReason)
+		[WeakThis](bool bOk, const TSharedPtr<FJsonObject>& Json, const FString& FailReason)
 		{
-			bRequestInFlight = false;
+			UDataGameInstanceSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			Self->bRequestInFlight = false;
 
 			if (!bOk)
 			{
-				OnSignupResult.Broadcast(false, ReasonToMessage(FailReason));
+				Self->OnSignupResult.Broadcast(false, ReasonToMessage(FailReason));
 				return;
 			}
 
 			UE_LOG(LogTemp, Log, TEXT("[Auth] 회원가입 성공"));
-			OnSignupResult.Broadcast(true, TEXT("회원가입 완료. 로그인하세요."));
+			Self->OnSignupResult.Broadcast(true, TEXT("회원가입 완료. 로그인하세요."));
 		});
 }
