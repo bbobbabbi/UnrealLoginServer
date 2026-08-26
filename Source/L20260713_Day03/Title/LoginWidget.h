@@ -13,7 +13,8 @@ class UTextBlock;
 class UVerticalBox;
 
 /**
- * 블루프린트 애셋 없이 C++로 위젯 트리를 구성하는 로그인 · 회원가입 화면.
+ * 블루프린트 애셋 없이 C++로 위젯 트리를 구성하는 회원가입 화면.
+ * 로그인은 기존 Title 화면의 Connect가 담당한다.
  */
 UCLASS()
 class L20260713_DAY03_API ULoginWidget : public UUserWidget
@@ -38,22 +39,19 @@ private:
 	TObjectPtr<UEditableTextBox> NicknameInput;
 
 	UPROPERTY()
-	TObjectPtr<UButton> LoginButton;
+	TObjectPtr<UButton> SignupButton;
 
 	UPROPERTY()
-	TObjectPtr<UButton> SignupButton;
+	TObjectPtr<UButton> CancelButton;
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> ResultText;
 
 	UFUNCTION()
-	void OnLoginClicked();
-
-	UFUNCTION()
 	void OnSignupClicked();
 
 	UFUNCTION()
-	void HandleLoginResult(bool bSuccess, const FString& Message);
+	void OnCancelClicked();
 
 	UFUNCTION()
 	void HandleSignupResult(bool bSuccess, const FString& Message);

@@ -13,6 +13,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
 
+#include "TitlePC.h"
 #include "../DataGameInstanceSubsystem.h"
 
 TSharedRef<SWidget> ULoginWidget::RebuildWidget()
@@ -35,7 +36,7 @@ TSharedRef<SWidget> ULoginWidget::RebuildWidget()
 
 		UTextBlock* Header = WidgetTree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("HeaderText"));
-		Header->SetText(FText::FromString(TEXT("LOGIN")));
+		Header->SetText(FText::FromString(TEXT("회원가입")));
 		Header->SetJustification(ETextJustify::Center);
 		AddRow(Box, Header, 16.f);
 
@@ -52,14 +53,14 @@ TSharedRef<SWidget> ULoginWidget::RebuildWidget()
 
 		NicknameInput = WidgetTree->ConstructWidget<UEditableTextBox>(
 			UEditableTextBox::StaticClass(), TEXT("NicknameInput"));
-		NicknameInput->SetHintText(FText::FromString(TEXT("Nickname (회원가입 시에만)")));
+		NicknameInput->SetHintText(FText::FromString(TEXT("Nickname")));
 		AddRow(Box, NicknameInput, 16.f);
 
-		LoginButton = MakeLabeledButton(TEXT("LoginButton"), TEXT("로그인"));
-		AddRow(Box, LoginButton, 8.f);
-
 		SignupButton = MakeLabeledButton(TEXT("SignupButton"), TEXT("회원가입"));
-		AddRow(Box, SignupButton, 16.f);
+		AddRow(Box, SignupButton, 8.f);
+
+		CancelButton = MakeLabeledButton(TEXT("CancelButton"), TEXT("돌아가기"));
+		AddRow(Box, CancelButton, 16.f);
 
 		ResultText = WidgetTree->ConstructWidget<UTextBlock>(
 			UTextBlock::StaticClass(), TEXT("ResultText"));
@@ -97,19 +98,18 @@ void ULoginWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	if (LoginButton)
-	{
-		LoginButton->OnClicked.AddDynamic(this, &ULoginWidget::OnLoginClicked);
-	}
-
 	if (SignupButton)
 	{
 		SignupButton->OnClicked.AddDynamic(this, &ULoginWidget::OnSignupClicked);
 	}
 
+	if (CancelButton)
+	{
+		CancelButton->OnClicked.AddDynamic(this, &ULoginWidget::OnCancelClicked);
+	}
+
 	if (UDataGameInstanceSubsystem* Auth = GetAuth())
 	{
-		Auth->OnLoginResult.AddDynamic(this, &ULoginWidget::HandleLoginResult);
 		Auth->OnSignupResult.AddDynamic(this, &ULoginWidget::HandleSignupResult);
 	}
 }
@@ -119,7 +119,6 @@ void ULoginWidget::NativeDestruct()
 	// 위젯이 사라진 뒤 브로드캐스트가 와도 안전해야 한다.
 	if (UDataGameInstanceSubsystem* Auth = GetAuth())
 	{
-		Auth->OnLoginResult.RemoveDynamic(this, &ULoginWidget::HandleLoginResult);
 		Auth->OnSignupResult.RemoveDynamic(this, &ULoginWidget::HandleSignupResult);
 	}
 
@@ -130,28 +129,6 @@ UDataGameInstanceSubsystem* ULoginWidget::GetAuth() const
 {
 	UGameInstance* GI = GetGameInstance();
 	return GI ? GI->GetSubsystem<UDataGameInstanceSubsystem>() : nullptr;
-}
-
-void ULoginWidget::OnLoginClicked()
-{
-	const FString ID = IDInput ? IDInput->GetText().ToString() : FString();
-	const FString PW = PWInput ? PWInput->GetText().ToString() : FString();
-
-	if (ID.IsEmpty() || PW.IsEmpty())
-	{
-		ShowMessage(TEXT("ID와 비밀번호를 입력하세요."));
-		return;
-	}
-
-	UDataGameInstanceSubsystem* Auth = GetAuth();
-	if (!Auth)
-	{
-		ShowMessage(TEXT("서버 오류가 발생했습니다."));
-		return;
-	}
-
-	SetBusy(true);
-	Auth->RequestLogin(ID, PW);
 }
 
 void ULoginWidget::OnSignupClicked()
@@ -183,28 +160,39 @@ void ULoginWidget::OnSignupClicked()
 	Auth->RequestSignup(ID, PW, Nick);
 }
 
-void ULoginWidget::HandleLoginResult(bool bSuccess, const FString& Message)
+void ULoginWidget::OnCancelClicked()
 {
-	SetBusy(false);
-	ShowMessage(Message);
+	if (ATitlePC* PC = GetOwningPlayer<ATitlePC>())
+	{
+		PC->CloseSignupWidget();
+	}
 }
 
 void ULoginWidget::HandleSignupResult(bool bSuccess, const FString& Message)
 {
 	SetBusy(false);
 	ShowMessage(Message);
+
+	// 성공했으면 Title 화면으로 돌아간다. 결과 문구는 그쪽에서 이어 보여준다.
+	if (bSuccess)
+	{
+		if (ATitlePC* PC = GetOwningPlayer<ATitlePC>())
+		{
+			PC->CloseSignupWidget(Message);
+		}
+	}
 }
 
 void ULoginWidget::SetBusy(bool bBusy)
 {
-	if (LoginButton)
-	{
-		LoginButton->SetIsEnabled(!bBusy);
-	}
-
 	if (SignupButton)
 	{
 		SignupButton->SetIsEnabled(!bBusy);
+	}
+
+	if (CancelButton)
+	{
+		CancelButton->SetIsEnabled(!bBusy);
 	}
 
 	if (bBusy)

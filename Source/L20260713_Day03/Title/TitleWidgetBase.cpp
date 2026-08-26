@@ -2,9 +2,14 @@
 
 
 #include "TitleWidgetBase.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/EditableTextBox.h"
+#include "Components/TextBlock.h"
 #include "Kismet/GameplayStatics.h"
+#include "TitlePC.h"
 #include "../DataGameInstanceSubsystem.h"
 
 void UTitleWidgetBase::NativeConstruct()
@@ -22,6 +27,129 @@ void UTitleWidgetBase::NativeConstruct()
 	{
 		ConnectServerButton->OnClicked.AddDynamic(this, &UTitleWidgetBase::ConnectServer);
 	}
+
+	BuildExtraUI();
+
+	if (UGameInstance* GI = UGameplayStatics::GetGameInstance(GetWorld()))
+	{
+		if (UDataGameInstanceSubsystem* Auth = GI->GetSubsystem<UDataGameInstanceSubsystem>())
+		{
+			Auth->OnLoginResult.AddDynamic(this, &UTitleWidgetBase::HandleLoginResult);
+		}
+	}
+}
+
+void UTitleWidgetBase::NativeDestruct()
+{
+	if (UGameInstance* GI = UGameplayStatics::GetGameInstance(GetWorld()))
+	{
+		if (UDataGameInstanceSubsystem* Auth = GI->GetSubsystem<UDataGameInstanceSubsystem>())
+		{
+			Auth->OnLoginResult.RemoveDynamic(this, &UTitleWidgetBase::HandleLoginResult);
+		}
+	}
+
+	Super::NativeDestruct();
+}
+
+void UTitleWidgetBase::BuildExtraUI()
+{
+	// 블루프린트 애셋은 그대로 두고 런타임에 자식을 추가한다.
+	UCanvasPanel* Root = Cast<UCanvasPanel>(WidgetTree ? WidgetTree->RootWidget : nullptr);
+	if (!Root)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Title] 루트가 CanvasPanel이 아니라 회원가입 버튼을 붙이지 못했다."));
+		return;
+	}
+
+	UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(
+		UTextBlock::StaticClass(), TEXT("SignupButtonLabel"));
+	Label->SetText(FText::FromString(TEXT("회원가입")));
+	Label->SetJustification(ETextJustify::Center);
+
+	SignupButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("SignupButton"));
+	SignupButton->AddChild(Label);
+
+	if (UCanvasPanelSlot* ButtonSlot = Cast<UCanvasPanelSlot>(Root->AddChild(SignupButton)))
+	{
+		ButtonSlot->SetAnchors(FAnchors(1.f, 1.f));
+		ButtonSlot->SetAlignment(FVector2D(1.f, 1.f));
+		ButtonSlot->SetPosition(FVector2D(-40.f, -40.f));
+		ButtonSlot->SetSize(FVector2D(160.f, 48.f));
+	}
+
+	SignupButton->OnClicked.AddDynamic(this, &UTitleWidgetBase::OpenSignup);
+
+	StatusText = WidgetTree->ConstructWidget<UTextBlock>(
+		UTextBlock::StaticClass(), TEXT("StatusText"));
+	StatusText->SetText(FText::GetEmpty());
+	StatusText->SetJustification(ETextJustify::Center);
+
+	if (UCanvasPanelSlot* TextSlot = Cast<UCanvasPanelSlot>(Root->AddChild(StatusText)))
+	{
+		TextSlot->SetAnchors(FAnchors(0.5f, 1.f));
+		TextSlot->SetAlignment(FVector2D(0.5f, 1.f));
+		TextSlot->SetPosition(FVector2D(0.f, -110.f));
+		TextSlot->SetSize(FVector2D(520.f, 32.f));
+	}
+}
+
+void UTitleWidgetBase::OpenSignup()
+{
+	if (ATitlePC* PC = GetOwningPlayer<ATitlePC>())
+	{
+		PC->ShowSignupWidget();
+	}
+}
+
+void UTitleWidgetBase::ShowStatus(const FString& Message)
+{
+	if (StatusText)
+	{
+		StatusText->SetText(FText::FromString(Message));
+	}
+}
+
+void UTitleWidgetBase::SetButtonsEnabled(bool bEnabled)
+{
+	if (StartServerButton)
+	{
+		StartServerButton->SetIsEnabled(bEnabled);
+	}
+
+	if (ConnectServerButton)
+	{
+		ConnectServerButton->SetIsEnabled(bEnabled);
+	}
+
+	if (SignupButton)
+	{
+		SignupButton->SetIsEnabled(bEnabled);
+	}
+}
+
+void UTitleWidgetBase::HandleLoginResult(bool bSuccess, const FString& Message)
+{
+	// 회원가입 화면 등 다른 경로가 부른 로그인 결과에는 반응하지 않는다.
+	if (!bConnectPending)
+	{
+		return;
+	}
+	bConnectPending = false;
+
+	SetButtonsEnabled(true);
+	ShowStatus(Message);
+
+	if (!bSuccess)
+	{
+		return;
+	}
+
+	UGameplayStatics::OpenLevel(GetWorld(),
+		FName(ServerIP->GetText().ToString()),
+		true,
+		TEXT("Key=100")
+	);
 }
 
 void UTitleWidgetBase::StartServer()
@@ -39,11 +167,28 @@ void UTitleWidgetBase::ConnectServer()
 {
 	SaveData();
 
-	UGameplayStatics::OpenLevel(GetWorld(),
-		FName(ServerIP->GetText().ToString()),
-		true,
-		TEXT("Key=100")
-	);
+	const FString ID = UserID ? UserID->GetText().ToString() : FString();
+	const FString PW = Password ? Password->GetText().ToString() : FString();
+
+	if (ID.IsEmpty() || PW.IsEmpty())
+	{
+		ShowStatus(TEXT("ID와 비밀번호를 입력하세요."));
+		return;
+	}
+
+	UGameInstance* GI = UGameplayStatics::GetGameInstance(GetWorld());
+	UDataGameInstanceSubsystem* Auth = GI ? GI->GetSubsystem<UDataGameInstanceSubsystem>() : nullptr;
+	if (!Auth)
+	{
+		ShowStatus(TEXT("서버 오류가 발생했습니다."));
+		return;
+	}
+
+	// 로그인에 성공해야 접속한다. 결과는 HandleLoginResult에서 받는다.
+	bConnectPending = true;
+	SetButtonsEnabled(false);
+	ShowStatus(TEXT("로그인 중..."));
+	Auth->RequestLogin(ID, PW);
 }
 
 void UTitleWidgetBase::SaveData()

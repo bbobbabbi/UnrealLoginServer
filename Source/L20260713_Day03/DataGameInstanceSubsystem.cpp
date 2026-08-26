@@ -170,6 +170,6 @@ void UDataGameInstanceSubsystem::RequestSignup(const FString& InID, const FStrin
 			}
 
 			UE_LOG(LogTemp, Log, TEXT("[Auth] 회원가입 성공"));
-			Self->OnSignupResult.Broadcast(true, TEXT("회원가입 완료. 로그인하세요."));
+			Self->OnSignupResult.Broadcast(true, TEXT("회원가입 완료. ID와 비밀번호를 넣고 Connect를 누르세요."));
 		});
 }

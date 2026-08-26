@@ -8,6 +8,7 @@
 
 class UButton;
 class UEditableTextBox;
+class UTextBlock;
 
 
 /**
@@ -21,6 +22,11 @@ class L20260713_DAY03_API UTitleWidgetBase : public UUserWidget
 public:
 
 	virtual void NativeConstruct() override;
+
+	virtual void NativeDestruct() override;
+
+	/** 회원가입 화면이 닫힐 때 결과 문구를 여기에 띄운다. */
+	void ShowStatus(const FString& Message);
 
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Widget")
@@ -45,6 +51,27 @@ public:
 	void ConnectServer();
 
 	void SaveData();
+
+private:
+	/** 블루프린트 애셋을 고치지 않고 C++로 만들어 붙이는 위젯들. */
+	void BuildExtraUI();
+
+	UFUNCTION()
+	void OpenSignup();
+
+	UFUNCTION()
+	void HandleLoginResult(bool bSuccess, const FString& Message);
+
+	void SetButtonsEnabled(bool bEnabled);
+
+	UPROPERTY()
+	TObjectPtr<UButton> SignupButton;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> StatusText;
+
+	/** Connect가 부른 로그인인지 구분한다. 다른 경로의 결과에 반응해 접속하면 안 된다. */
+	bool bConnectPending = false;
 
 
 
