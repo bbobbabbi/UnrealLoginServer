@@ -4,6 +4,7 @@
 """
 
 import hashlib
+import secrets
 
 import pymysql
 from flask import Flask, jsonify, request
@@ -14,6 +15,9 @@ DB_USER = "root"
 DB_PASSWORD = "1234567890"
 DB_NAME = "logindata"
 DB_CHARSET = "utf8mb4"
+
+SERVER_TTL_SECONDS = 30
+DEFAULT_GAME_PORT = 7777
 
 SERVER_HOST = "0.0.0.0"
 SERVER_PORT = 5000
@@ -40,6 +44,25 @@ def hash_password(raw):
 
 def fail(reason, status):
     return jsonify({"result": "fail", "reason": reason}), status
+
+
+def find_user(cur, user_id, passwd):
+    """계정이 맞으면 nickname·level 행을, 아니면 None을 돌려준다."""
+    cur.execute(
+        "SELECT nickname, level FROM users"
+        " WHERE user_id = %s AND passwd = %s",
+        (user_id, hash_password(passwd)),
+    )
+    return cur.fetchone()
+
+
+def delete_stale_servers(cur):
+    """하트비트가 끊긴 방을 지운다. 별도 배치 없이 요청 처리 중에 정리한다."""
+    cur.execute(
+        "DELETE FROM game_servers"
+        " WHERE last_heartbeat < NOW() - INTERVAL %s SECOND",
+        (SERVER_TTL_SECONDS,),
+    )
 
 
 @app.post("/signup")
@@ -86,12 +109,7 @@ def login():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT nickname, level FROM users"
-                    " WHERE user_id = %s AND passwd = %s",
-                    (user_id, hash_password(passwd)),
-                )
-                row = cur.fetchone()
+                row = find_user(cur, user_id, passwd)
         finally:
             conn.close()
 
@@ -105,6 +123,51 @@ def login():
         })
     except Exception:
         app.logger.exception("login failed")
+        return fail("server_error", 500)
+
+
+@app.post("/server/register")
+def register_server():
+    try:
+        body = request.get_json(silent=True) or {}
+        user_id = (body.get("user_id") or "").strip()
+        passwd = body.get("passwd") or ""
+        ip = (body.get("ip") or "").strip()
+
+        try:
+            port = int(body.get("port") or 0)
+        except (TypeError, ValueError):
+            return fail("bad_request", 400)
+
+        if not user_id or not passwd or not ip or port <= 0:
+            return fail("bad_request", 400)
+
+        server_key = secrets.token_hex(16)
+
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                if find_user(cur, user_id, passwd) is None:
+                    return fail("invalid_login", 401)
+
+                delete_stale_servers(cur)
+
+                # 같은 주소로 다시 열면 행을 늘리지 않고 덮어쓴다.
+                cur.execute(
+                    "INSERT INTO game_servers"
+                    " (ip, port, host_user_id, server_key, last_heartbeat)"
+                    " VALUES (%s, %s, %s, %s, NOW())"
+                    " ON DUPLICATE KEY UPDATE"
+                    "   host_user_id = %s, server_key = %s, last_heartbeat = NOW()",
+                    (ip, port, user_id, server_key, user_id, server_key),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+        return jsonify({"result": "ok", "server_key": server_key})
+    except Exception:
+        app.logger.exception("register_server failed")
         return fail("server_error", 500)
 
 

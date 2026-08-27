@@ -21,6 +21,14 @@ PASSWD = "pw1234"
 WRONG_PASSWD = "pw9999"
 NICKNAME = "테스트닉"
 
+# RFC 5737 문서화 예약 대역. 실제 장비 주소와 겹치지 않는다.
+SERVER_IP = "203.0.113.10"
+SERVER_IP2 = "203.0.113.11"
+UNKNOWN_IP = "203.0.113.99"
+SERVER_PORT = 7777
+
+server_key = None
+
 failures = []
 
 
@@ -35,6 +43,17 @@ def check(name, condition, detail=""):
 
 def post(path, payload):
     return requests.post(BASE + path, json=payload, timeout=10)
+
+
+def get(path):
+    return requests.get(BASE + path, timeout=10)
+
+
+def find_server(servers, ip, port):
+    for entry in servers:
+        if entry.get("ip") == ip and entry.get("port") == port:
+            return entry
+    return None
 
 
 def case1_signup_new():
@@ -71,6 +90,27 @@ def case4_login_wrong_password():
           "status=%d body=%s" % (r.status_code, r.text))
 
 
+def case5_register_server():
+    global server_key
+    r = post("/server/register",
+             {"user_id": USER_ID, "passwd": PASSWD, "ip": SERVER_IP, "port": SERVER_PORT})
+    body = r.json() if r.status_code == 200 else {}
+    key = body.get("server_key") or ""
+    ok = r.status_code == 200 and body.get("result") == "ok" and len(key) == 32
+    if ok:
+        server_key = key
+    return check("5. 서버 등록", ok,
+                 "status=%d body=%s" % (r.status_code, r.text))
+
+
+def case6_register_wrong_password():
+    r = post("/server/register",
+             {"user_id": USER_ID, "passwd": WRONG_PASSWD, "ip": SERVER_IP2, "port": SERVER_PORT})
+    ok = r.status_code == 401 and r.json().get("reason") == "invalid_login"
+    check("6. 틀린 비밀번호로 서버 등록 거부", ok,
+          "status=%d body=%s" % (r.status_code, r.text))
+
+
 def main():
     print("대상 서버: " + BASE)
     print("테스트 계정: " + USER_ID)
@@ -84,6 +124,13 @@ def main():
     case2_signup_duplicate()
     case3_login_ok()
     case4_login_wrong_password()
+
+    if not case5_register_server():
+        print("-" * 48)
+        print("5번이 실패해 서버 관련 케이스를 건너뛴다.")
+        sys.exit(1)
+
+    case6_register_wrong_password()
 
     print("-" * 48)
     if failures:
