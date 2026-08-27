@@ -7,6 +7,7 @@
 
 #include "LoginWidget.h"
 #include "TitleWidgetBase.h"
+#include "../ServerListWidget.h"
 
 
 void ATitlePC::BeginPlay()
@@ -58,6 +59,47 @@ void ATitlePC::CloseSignupWidget(const FString& StatusMessage)
 		if (!StatusMessage.IsEmpty())
 		{
 			TitleWidgetInstance->ShowStatus(StatusMessage);
+		}
+	}
+}
+
+void ATitlePC::ShowServerListWidget()
+{
+	if (ServerListWidgetInstance)
+	{
+		return;
+	}
+
+	// 목록 위젯도 블루프린트 애셋 없이 C++ 클래스로 바로 만든다.
+	ServerListWidgetInstance = CreateWidget<UServerListWidget>(this, UServerListWidget::StaticClass());
+	if (!ServerListWidgetInstance)
+	{
+		return;
+	}
+
+	ServerListWidgetInstance->AddToViewport();
+
+	if (TitleWidgetInstance)
+	{
+		TitleWidgetInstance->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void ATitlePC::CloseServerListWidget(const FString& SelectedAddress)
+{
+	if (ServerListWidgetInstance)
+	{
+		ServerListWidgetInstance->RemoveFromParent();
+		ServerListWidgetInstance = nullptr;
+	}
+
+	if (TitleWidgetInstance)
+	{
+		TitleWidgetInstance->SetVisibility(ESlateVisibility::Visible);
+
+		if (!SelectedAddress.IsEmpty())
+		{
+			TitleWidgetInstance->FillServerIP(SelectedAddress);
 		}
 	}
 }
