@@ -28,7 +28,9 @@ OTHER_NICKNAME = "다른닉"
 SERVER_IP = "203.0.113.10"
 SERVER_IP2 = "203.0.113.11"
 UNKNOWN_IP = "203.0.113.99"
-SERVER_PORT = 7777
+# 직전 실행이 등록한 주소가 TTL(30초) 안에 살아 있으면 다른 계정으로는 등록할 수 없어
+# 케이스 5가 실패한다. 실행마다 포트를 달리해 이전 실행과 겹치지 않게 한다.
+SERVER_PORT = 20000 + int(SUFFIX) % 10000
 
 server_key = None
 
@@ -160,6 +162,71 @@ def case9_login_with_unknown_server():
           "status=%d body=%s" % (r.status_code, r.text))
 
 
+def case10_heartbeat():
+    # 같은 초 안에 두 번 보낸다. rowcount로 존재 여부를 판단하면
+    # 두 번째가 "변경된 행 0"이 되어 살아 있는 방을 거절한다.
+    r1 = post("/server/heartbeat", {"server_key": server_key})
+    r2 = post("/server/heartbeat", {"server_key": server_key})
+    ok = (
+        r1.status_code == 200 and r1.json().get("result") == "ok"
+        and r2.status_code == 200 and r2.json().get("result") == "ok"
+    )
+    check("10. 하트비트 연속 두 번", ok,
+          "1차 status=%d body=%s / 2차 status=%d body=%s"
+          % (r1.status_code, r1.text, r2.status_code, r2.text))
+
+
+def case11_heartbeat_bad_key():
+    r = post("/server/heartbeat", {"server_key": "0" * 32})
+    ok = r.status_code == 404 and r.json().get("reason") == "invalid_server_key"
+    check("11. 잘못된 key로 하트비트 거부", ok,
+          "status=%d body=%s" % (r.status_code, r.text))
+
+
+def count_our_rooms():
+    servers = (get("/servers").json() or {}).get("servers") or []
+    return len([s for s in servers
+                if s.get("ip") == SERVER_IP and s.get("port") == SERVER_PORT])
+
+
+def case12_reregister_same_address():
+    global server_key
+    old_key = server_key
+    r = post("/server/register",
+             {"user_id": USER_ID, "passwd": PASSWD, "ip": SERVER_IP, "port": SERVER_PORT})
+    body = r.json() if r.status_code == 200 else {}
+    new_key = body.get("server_key") or ""
+    ok = (
+        r.status_code == 200
+        and len(new_key) == 32
+        and new_key != old_key
+        and count_our_rooms() == 1
+    )
+    if new_key:
+        server_key = new_key
+    check("12. 같은 주소 재등록 시 중복되지 않고 새 key 발급", ok,
+          "status=%d body=%s rooms=%d" % (r.status_code, r.text, count_our_rooms()))
+
+
+def case13_unregister():
+    r = post("/server/unregister", {"server_key": server_key})
+    ok = (
+        r.status_code == 200
+        and r.json().get("result") == "ok"
+        and count_our_rooms() == 0
+    )
+    check("13. 등록 해제 후 목록에서 사라짐", ok,
+          "status=%d body=%s" % (r.status_code, r.text))
+
+
+def case14_login_after_unregister():
+    r = post("/login", {"user_id": USER_ID, "passwd": PASSWD,
+                        "server_ip": SERVER_IP, "server_port": SERVER_PORT})
+    ok = r.status_code == 404 and r.json().get("reason") == "server_not_found"
+    check("14. 해제된 주소로 로그인 거부", ok,
+          "status=%d body=%s" % (r.status_code, r.text))
+
+
 def main():
     print("대상 서버: " + BASE)
     print("테스트 계정: " + USER_ID)
@@ -184,6 +251,12 @@ def main():
     case7_list_contains_server()
     case8_login_with_registered_server()
     case9_login_with_unknown_server()
+
+    case10_heartbeat()
+    case11_heartbeat_bad_key()
+    case12_reregister_same_address()
+    case13_unregister()
+    case14_login_after_unregister()
 
     print("-" * 48)
     if failures:

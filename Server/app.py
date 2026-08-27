@@ -224,5 +224,72 @@ def list_servers():
         return fail("server_error", 500)
 
 
+@app.post("/server/heartbeat")
+def heartbeat_server():
+    try:
+        body = request.get_json(silent=True) or {}
+        server_key = (body.get("server_key") or "").strip()
+
+        if not server_key:
+            return fail("bad_request", 400)
+
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                # 조회와 갱신을 나눈다. UPDATE의 rowcount는 "변경된 행 수"라서
+                # 같은 초에 두 번 오면 0이 되고, 살아 있는 방을 잘못 거절한다.
+                cur.execute(
+                    "SELECT idx FROM game_servers WHERE server_key = %s",
+                    (server_key,),
+                )
+                if cur.fetchone() is None:
+                    return fail("invalid_server_key", 404)
+
+                cur.execute(
+                    "UPDATE game_servers SET last_heartbeat = NOW()"
+                    " WHERE server_key = %s",
+                    (server_key,),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+        return jsonify({"result": "ok"})
+    except Exception:
+        app.logger.exception("heartbeat_server failed")
+        return fail("server_error", 500)
+
+
+@app.post("/server/unregister")
+def unregister_server():
+    try:
+        body = request.get_json(silent=True) or {}
+        server_key = (body.get("server_key") or "").strip()
+
+        if not server_key:
+            return fail("bad_request", 400)
+
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                # DELETE의 rowcount는 실제 삭제된 행 수라 그대로 써도 된다.
+                cur.execute(
+                    "DELETE FROM game_servers WHERE server_key = %s",
+                    (server_key,),
+                )
+                deleted = cur.rowcount
+            conn.commit()
+        finally:
+            conn.close()
+
+        if deleted == 0:
+            return fail("invalid_server_key", 404)
+
+        return jsonify({"result": "ok"})
+    except Exception:
+        app.logger.exception("unregister_server failed")
+        return fail("server_error", 500)
+
+
 if __name__ == "__main__":
     app.run(host=SERVER_HOST, port=SERVER_PORT)
