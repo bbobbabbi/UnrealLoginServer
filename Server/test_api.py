@@ -190,21 +190,16 @@ def count_our_rooms():
 
 
 def case12_reregister_same_address():
-    global server_key
-    old_key = server_key
+    # 살아 있는 방 주소는 같은 계정이라도 다시 열 수 없다.
+    # 허용하면 먼저 연 쪽의 server_key가 무효화되고 목록이 죽은 주소를 가리킨다.
     r = post("/server/register",
              {"user_id": USER_ID, "passwd": PASSWD, "ip": SERVER_IP, "port": SERVER_PORT})
-    body = r.json() if r.status_code == 200 else {}
-    new_key = body.get("server_key") or ""
     ok = (
-        r.status_code == 200
-        and len(new_key) == 32
-        and new_key != old_key
+        r.status_code == 409
+        and r.json().get("reason") == "address_taken"
         and count_our_rooms() == 1
     )
-    if new_key:
-        server_key = new_key
-    check("12. 같은 주소 재등록 시 중복되지 않고 새 key 발급", ok,
+    check("12. 살아 있는 주소는 같은 계정도 재등록 불가", ok,
           "status=%d body=%s rooms=%d" % (r.status_code, r.text, count_our_rooms()))
 
 

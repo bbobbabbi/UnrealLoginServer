@@ -43,7 +43,7 @@ FString UDataGameInstanceSubsystem::ReasonToMessage(const FString& Reason)
 	}
 	if (Reason == TEXT("address_taken"))
 	{
-		return TEXT("이미 다른 사용자가 연 방의 주소입니다.");
+		return TEXT("이미 그 주소에 방이 열려 있습니다.");
 	}
 	return TEXT("서버 오류가 발생했습니다.");
 }

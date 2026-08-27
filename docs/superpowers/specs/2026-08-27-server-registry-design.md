@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS game_servers (
 
 **`server_key`를 둔다.** 하트비트와 등록 해제를 주소만으로 받으면 아무나 남의 방을 죽일 수 있다. 등록 시 `secrets.token_hex(16)`으로 32자 키를 발급하고 이후 요청은 이 키로 식별한다.
 
-**`UNIQUE (ip, port)`.** 같은 주소로 재등록하면 `ON DUPLICATE KEY UPDATE`로 기존 행을 덮어쓴다. PIE를 껐다 켜서 같은 PC가 다시 방을 열 때 유령 행이 남지 않는다. 덮어쓰는 것은 같은 계정의 재등록뿐이다 — 다른 계정이면 `/server/register`가 소유권 확인 단계에서 409 `address_taken`으로 막는다 (§5).
+**`UNIQUE (ip, port)`.** 한 주소에 방은 하나뿐이다. `ON DUPLICATE KEY UPDATE`는 만료된 행이 남아 있을 때만 실제로 덮어쓴다 — 살아 있는 행이 있으면 그 앞의 소유권 확인 단계에서 409 `address_taken`으로 막히기 때문이다 (§5).
 
 **`VARCHAR(45)`.** IPv6 최대 표기 길이를 담을 수 있는 값이다.
 
@@ -109,7 +109,7 @@ DELETE FROM game_servers WHERE last_heartbeat < NOW() - INTERVAL 30 SECOND;
 |---|---|---|
 | `server_not_found` | 404 | 그 주소에 열린 방이 없다 |
 | `invalid_server_key` | 404 | 그 키에 해당하는 방이 없다 |
-| `address_taken` | 409 | 다른 계정이 이미 연 살아 있는 방의 주소다 |
+| `address_taken` | 409 | 그 주소에 이미 살아 있는 방이 있다 |
 
 ### POST /server/register
 
@@ -118,7 +118,7 @@ DELETE FROM game_servers WHERE last_heartbeat < NOW() - INTERVAL 30 SECOND;
 1. 네 값이 모두 있는지 확인 → 없으면 400 `bad_request`
 2. 계정 확인 (`/login`과 같은 조회문) → 실패 시 401 `invalid_login`
 3. 만료된 행 삭제
-4. `(ip, port)`에 남아 있는 행의 `host_user_id`가 호출자와 다르면 409 `address_taken`
+4. `(ip, port)`에 아직 행이 남아 있으면 409 `address_taken` (소유자가 누구든)
 5. `server_key = secrets.token_hex(16)`
 6. `INSERT ... ON DUPLICATE KEY UPDATE host_user_id, server_key, last_heartbeat`
 
@@ -126,7 +126,9 @@ DELETE FROM game_servers WHERE last_heartbeat < NOW() - INTERVAL 30 SECOND;
 
 비밀번호를 받는 이유는 방장 닉네임을 목록에 실으려면 그 계정의 소유자임을 확인해야 하기 때문이다. 확인이 없으면 아무나 남의 이름으로 방을 열 수 있다.
 
-만료 행을 지운 뒤에도 남아 있는 행은 살아 있는 방이다. 이 확인이 없으면 로그인만 통과하면 아무나 남의 방 주소를 자기 것으로 덮어쓸 수 있어, `server_key`가 소유권 식별자로서 의미를 잃는다. 같은 계정의 재등록은 계속 허용된다 — PIE를 껐다 켜면 같은 PC가 같은 주소로 다시 여는 것이 정상 동작이다.
+만료 행을 지운 뒤에도 남아 있는 행은 살아 있는 방이다. 이 확인이 없으면 로그인만 통과하면 아무나 남의 방 주소를 덮어쓸 수 있어 `server_key`가 소유권 식별자로서 의미를 잃는다.
+
+**같은 계정이라도 막는다.** 서버는 "PIE를 껐다 켠 재등록"과 "이미 돌고 있는데 또 여는 것"을 구분할 방법이 없다 — 둘 다 같은 계정·같은 주소·살아 있는 행으로 똑같이 보인다. 덮어쓰기를 허용하면 먼저 연 쪽의 `server_key`가 조용히 무효화되어 하트비트가 끊기고, 목록은 아무도 붙을 수 없는 주소를 가리키게 된다. 정상 종료는 등록 해제를 보내므로 곧바로 다시 열 수 있고, 강제 종료여도 TTL이 지나면 풀린다.
 
 ### POST /server/heartbeat
 

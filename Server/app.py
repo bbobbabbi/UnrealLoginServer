@@ -169,14 +169,19 @@ def register_server():
 
                 delete_stale_servers(cur)
 
-                # 살아 있는 남의 방 주소를 가로채지 못하게 막는다.
-                # 이 확인이 있어야 server_key가 소유권 식별자로서 의미를 갖는다.
+                # 만료 행을 지운 뒤에도 남아 있으면 살아 있는 방이다. 소유자가 누구든 거절한다.
+                # 같은 계정이라도 막는 이유: 서버는 "PIE를 껐다 켠 재등록"과
+                # "이미 돌고 있는데 또 여는 것"을 구분할 방법이 없다. 둘 다
+                # 같은 계정·같은 주소·살아 있는 행으로 똑같이 보인다.
+                # 덮어쓰기를 허용하면 먼저 연 쪽의 server_key가 조용히 무효화되고,
+                # 목록은 아무도 붙을 수 없는 주소를 가리키게 된다.
+                # 정상 종료는 등록 해제를 보내므로 곧바로 다시 열 수 있고,
+                # 강제 종료여도 TTL이 지나면 풀린다.
                 cur.execute(
-                    "SELECT host_user_id FROM game_servers WHERE ip = %s AND port = %s",
+                    "SELECT idx FROM game_servers WHERE ip = %s AND port = %s",
                     (ip, port),
                 )
-                existing = cur.fetchone()
-                if existing is not None and existing["host_user_id"] != user_id:
+                if cur.fetchone() is not None:
                     return fail("address_taken", 409)
 
                 # 같은 주소로 다시 열면 행을 늘리지 않고 덮어쓴다.
