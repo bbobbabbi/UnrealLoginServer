@@ -8,9 +8,11 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/EditableTextBox.h"
 #include "Components/TextBlock.h"
+#include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
 #include "TitlePC.h"
 #include "../DataGameInstanceSubsystem.h"
+#include "../ServerRegistrySubsystem.h"
 
 void UTitleWidgetBase::NativeConstruct()
 {
@@ -30,23 +32,40 @@ void UTitleWidgetBase::NativeConstruct()
 
 	BuildExtraUI();
 
-	if (UGameInstance* GI = UGameplayStatics::GetGameInstance(GetWorld()))
+	if (UDataGameInstanceSubsystem* Auth = GetAuth())
 	{
-		if (UDataGameInstanceSubsystem* Auth = GI->GetSubsystem<UDataGameInstanceSubsystem>())
-		{
-			Auth->OnLoginResult.AddDynamic(this, &UTitleWidgetBase::HandleLoginResult);
-		}
+		Auth->OnLoginResult.AddDynamic(this, &UTitleWidgetBase::HandleLoginResult);
+	}
+
+	if (UServerRegistrySubsystem* Registry = GetRegistry())
+	{
+		Registry->OnRegisterResult.AddDynamic(this, &UTitleWidgetBase::HandleRegisterResult);
+	}
+
+	// 죽은 방으로 이동하면 버튼이 잠긴 채 화면이 멈춘다. 실패를 받아 되돌린다.
+	if (GEngine)
+	{
+		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(
+			this, &UTitleWidgetBase::HandleNetworkFailure);
 	}
 }
 
 void UTitleWidgetBase::NativeDestruct()
 {
-	if (UGameInstance* GI = UGameplayStatics::GetGameInstance(GetWorld()))
+	if (UDataGameInstanceSubsystem* Auth = GetAuth())
 	{
-		if (UDataGameInstanceSubsystem* Auth = GI->GetSubsystem<UDataGameInstanceSubsystem>())
-		{
-			Auth->OnLoginResult.RemoveDynamic(this, &UTitleWidgetBase::HandleLoginResult);
-		}
+		Auth->OnLoginResult.RemoveDynamic(this, &UTitleWidgetBase::HandleLoginResult);
+	}
+
+	if (UServerRegistrySubsystem* Registry = GetRegistry())
+	{
+		Registry->OnRegisterResult.RemoveDynamic(this, &UTitleWidgetBase::HandleRegisterResult);
+	}
+
+	if (GEngine && NetworkFailureHandle.IsValid())
+	{
+		GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
+		NetworkFailureHandle.Reset();
 	}
 
 	Super::NativeDestruct();
@@ -79,6 +98,25 @@ void UTitleWidgetBase::BuildExtraUI()
 	}
 
 	SignupButton->OnClicked.AddDynamic(this, &UTitleWidgetBase::OpenSignup);
+
+	UTextBlock* ListLabel = WidgetTree->ConstructWidget<UTextBlock>(
+		UTextBlock::StaticClass(), TEXT("ServerListButtonLabel"));
+	ListLabel->SetText(FText::FromString(TEXT("서버 목록")));
+	ListLabel->SetJustification(ETextJustify::Center);
+
+	ServerListButton = WidgetTree->ConstructWidget<UButton>(
+		UButton::StaticClass(), TEXT("ServerListButton"));
+	ServerListButton->AddChild(ListLabel);
+
+	if (UCanvasPanelSlot* ListSlot = Cast<UCanvasPanelSlot>(Root->AddChild(ServerListButton)))
+	{
+		ListSlot->SetAnchors(FAnchors(1.f, 1.f));
+		ListSlot->SetAlignment(FVector2D(1.f, 1.f));
+		ListSlot->SetPosition(FVector2D(-210.f, -40.f));
+		ListSlot->SetSize(FVector2D(160.f, 48.f));
+	}
+
+	ServerListButton->OnClicked.AddDynamic(this, &UTitleWidgetBase::OpenServerList);
 
 	StatusText = WidgetTree->ConstructWidget<UTextBlock>(
 		UTextBlock::StaticClass(), TEXT("StatusText"));
@@ -126,16 +164,89 @@ void UTitleWidgetBase::SetButtonsEnabled(bool bEnabled)
 	{
 		SignupButton->SetIsEnabled(bEnabled);
 	}
+
+	if (ServerListButton)
+	{
+		ServerListButton->SetIsEnabled(bEnabled);
+	}
+}
+
+void UTitleWidgetBase::StartServer()
+{
+	SaveData();
+
+	const FString ID = UserID ? UserID->GetText().ToString() : FString();
+	const FString PW = Password ? Password->GetText().ToString() : FString();
+
+	// 방장 닉네임을 목록에 실어야 하므로 로그인이 필요해졌다.
+	if (ID.IsEmpty() || PW.IsEmpty())
+	{
+		ShowStatus(TEXT("ID와 비밀번호를 입력하세요."));
+		return;
+	}
+
+	UDataGameInstanceSubsystem* Auth = GetAuth();
+	if (!Auth)
+	{
+		ShowStatus(TEXT("서버 오류가 발생했습니다."));
+		return;
+	}
+
+	// 이동이 시작되면 버튼을 잠근다. Connect가 건 접속과 겹치면 엔진이 크래시한다.
+	PendingAction = EPendingAction::StartServer;
+	SetButtonsEnabled(false);
+	ShowStatus(TEXT("로그인 중..."));
+	Auth->RequestLogin(ID, PW);
+}
+
+void UTitleWidgetBase::ConnectServer()
+{
+	SaveData();
+
+	const FString ID = UserID ? UserID->GetText().ToString() : FString();
+	const FString PW = Password ? Password->GetText().ToString() : FString();
+	const FString Address = ServerIP ? ServerIP->GetText().ToString() : FString();
+
+	if (ID.IsEmpty() || PW.IsEmpty())
+	{
+		ShowStatus(TEXT("ID와 비밀번호를 입력하세요."));
+		return;
+	}
+
+	// 비어 있으면 OpenLevel이 조용히 실패해 화면에 그대로 머문다.
+	if (Address.IsEmpty())
+	{
+		ShowStatus(TEXT("서버 IP를 입력하세요."));
+		return;
+	}
+
+	UDataGameInstanceSubsystem* Auth = GetAuth();
+	if (!Auth)
+	{
+		ShowStatus(TEXT("서버 오류가 발생했습니다."));
+		return;
+	}
+
+	FString Host;
+	int32 Port = 0;
+	SplitAddress(Address, Host, Port);
+
+	// 로그인과 방 존재 확인을 모두 통과해야 접속한다. 결과는 HandleLoginResult에서 받는다.
+	PendingAction = EPendingAction::Connect;
+	SetButtonsEnabled(false);
+	ShowStatus(TEXT("로그인 중..."));
+	Auth->RequestLoginForServer(ID, PW, Host, Port);
 }
 
 void UTitleWidgetBase::HandleLoginResult(bool bSuccess, const FString& Message)
 {
 	// 회원가입 화면 등 다른 경로가 부른 로그인 결과에는 반응하지 않는다.
-	if (!bConnectPending)
+	const EPendingAction Action = PendingAction;
+	if (Action == EPendingAction::None)
 	{
 		return;
 	}
-	bConnectPending = false;
+	PendingAction = EPendingAction::None;
 
 	if (!bSuccess)
 	{
@@ -145,70 +256,108 @@ void UTitleWidgetBase::HandleLoginResult(bool bSuccess, const FString& Message)
 		return;
 	}
 
+	if (Action == EPendingAction::StartServer)
+	{
+		UServerRegistrySubsystem* Registry = GetRegistry();
+		if (!Registry)
+		{
+			SetButtonsEnabled(true);
+			ShowStatus(TEXT("서버 오류가 발생했습니다."));
+			return;
+		}
+
+		ShowStatus(TEXT("서버 등록 중..."));
+		Registry->RegisterServer(
+			UserID ? UserID->GetText().ToString() : FString(),
+			Password ? Password->GetText().ToString() : FString());
+		return;
+	}
+
 	// 성공하면 환영 문구에 머무르지 않고 바로 접속한다.
-	const FString IP = ServerIP ? ServerIP->GetText().ToString() : FString();
-	ShowStatus(FString::Printf(TEXT("%s 접속 중..."), *IP));
+	FString Host;
+	int32 Port = 0;
+	SplitAddress(ServerIP ? ServerIP->GetText().ToString() : FString(), Host, Port);
 
-	UE_LOG(LogTemp, Log, TEXT("[Title] 로그인 성공, %s 로 이동"), *IP);
+	ShowStatus(FString::Printf(TEXT("%s 접속 중..."), *Host));
+	UE_LOG(LogTemp, Log, TEXT("[Title] 로그인 성공, %s 로 이동"), *Host);
 
-	UGameplayStatics::OpenLevel(GetWorld(),
-		FName(IP),
-		true,
-		TEXT("Key=100")
-	);
+	UGameplayStatics::OpenLevel(GetWorld(), FName(*Host), true, TEXT("Key=100"));
 }
 
-void UTitleWidgetBase::StartServer()
+void UTitleWidgetBase::HandleRegisterResult(bool bSuccess, const FString& Message)
 {
-	SaveData();
+	// 등록된 주소를 그대로 보여준다. 가상 어댑터가 잡혔다면 여기서 드러난다.
+	ShowStatus(Message);
 
-	// 이동이 시작되면 버튼을 잠근다. Connect가 건 접속과 겹치면 엔진이 크래시한다.
-	SetButtonsEnabled(false);
-	ShowStatus(TEXT("Lobby 여는 중..."));
-
-	UE_LOG(LogTemp, Log, TEXT("[Title] Lobby 를 Listen 으로 연다"));
-
-	UGameplayStatics::OpenLevel(GetWorld(),
-		TEXT("Lobby"),
-		true,
-		TEXT("Listen")
-	);
-}
-
-void UTitleWidgetBase::ConnectServer()
-{
-	SaveData();
-
-	const FString ID = UserID ? UserID->GetText().ToString() : FString();
-	const FString PW = Password ? Password->GetText().ToString() : FString();
-	const FString IP = ServerIP ? ServerIP->GetText().ToString() : FString();
-
-	if (ID.IsEmpty() || PW.IsEmpty())
+	if (!bSuccess)
 	{
-		ShowStatus(TEXT("ID와 비밀번호를 입력하세요."));
+		// 아무도 찾을 수 없는 방을 여느니 열지 않는다.
+		SetButtonsEnabled(true);
 		return;
 	}
 
-	// 비어 있으면 OpenLevel이 조용히 실패해 화면에 그대로 머문다.
-	if (IP.IsEmpty())
+	UE_LOG(LogTemp, Log, TEXT("[Title] 등록 완료, Lobby 를 Listen 으로 연다"));
+
+	UGameplayStatics::OpenLevel(GetWorld(), TEXT("Lobby"), true, TEXT("Listen"));
+}
+
+void UTitleWidgetBase::HandleNetworkFailure(
+	UWorld* World, UNetDriver* NetDriver,
+	ENetworkFailure::Type FailureType, const FString& ErrorString)
+{
+	UE_LOG(LogTemp, Warning, TEXT("[Title] 접속 실패 %s : %s"),
+		ENetworkFailure::ToString(FailureType), *ErrorString);
+
+	SetButtonsEnabled(true);
+	ShowStatus(TEXT("서버에 접속하지 못했습니다."));
+}
+
+void UTitleWidgetBase::FillServerIP(const FString& InAddress)
+{
+	if (ServerIP)
 	{
-		ShowStatus(TEXT("서버 IP를 입력하세요."));
-		return;
+		ServerIP->SetText(FText::FromString(InAddress));
 	}
 
+	ShowStatus(FString::Printf(TEXT("%s 선택됨. Connect를 누르세요."), *InAddress));
+}
+
+void UTitleWidgetBase::OpenServerList()
+{
+	if (ATitlePC* PC = GetOwningPlayer<ATitlePC>())
+	{
+		PC->ShowServerListWidget();
+	}
+}
+
+UDataGameInstanceSubsystem* UTitleWidgetBase::GetAuth() const
+{
 	UGameInstance* GI = UGameplayStatics::GetGameInstance(GetWorld());
-	UDataGameInstanceSubsystem* Auth = GI ? GI->GetSubsystem<UDataGameInstanceSubsystem>() : nullptr;
-	if (!Auth)
+	return GI ? GI->GetSubsystem<UDataGameInstanceSubsystem>() : nullptr;
+}
+
+UServerRegistrySubsystem* UTitleWidgetBase::GetRegistry() const
+{
+	UGameInstance* GI = UGameplayStatics::GetGameInstance(GetWorld());
+	return GI ? GI->GetSubsystem<UServerRegistrySubsystem>() : nullptr;
+}
+
+void UTitleWidgetBase::SplitAddress(const FString& InAddress, FString& OutHost, int32& OutPort)
+{
+	OutHost = InAddress;
+	OutPort = UServerRegistrySubsystem::DefaultGamePort;
+
+	FString PortPart;
+	if (InAddress.Split(TEXT(":"), &OutHost, &PortPart))
 	{
-		ShowStatus(TEXT("서버 오류가 발생했습니다."));
-		return;
+		const int32 Parsed = FCString::Atoi(*PortPart);
+		if (Parsed > 0)
+		{
+			OutPort = Parsed;
+		}
 	}
 
-	// 로그인에 성공해야 접속한다. 결과는 HandleLoginResult에서 받는다.
-	bConnectPending = true;
-	SetButtonsEnabled(false);
-	ShowStatus(TEXT("로그인 중..."));
-	Auth->RequestLogin(ID, PW);
+	OutHost.TrimStartAndEndInline();
 }
 
 void UTitleWidgetBase::SaveData()

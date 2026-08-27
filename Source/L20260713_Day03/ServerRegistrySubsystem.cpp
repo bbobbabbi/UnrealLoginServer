@@ -63,6 +63,8 @@ void UServerRegistrySubsystem::RegisterServer(const FString& UserID, const FStri
 	// 하트비트를 받지 못한 채 남아 TTL로 사라진다.
 	if (bRegisterInFlight || IsHosting())
 	{
+		// 호출자가 결과를 기다린다. 조용히 돌아가면 화면이 잠긴 채로 남는다.
+		OnRegisterResult.Broadcast(false, TEXT("이미 방을 열었거나 등록 중입니다."));
 		return;
 	}
 
