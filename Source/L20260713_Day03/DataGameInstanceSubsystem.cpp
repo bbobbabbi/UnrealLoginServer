@@ -33,10 +33,36 @@ FString UDataGameInstanceSubsystem::ReasonToMessage(const FString& Reason)
 	{
 		return TEXT("서버에 연결할 수 없습니다.");
 	}
+	if (Reason == TEXT("server_not_found"))
+	{
+		return TEXT("해당 서버를 찾을 수 없습니다.");
+	}
+	if (Reason == TEXT("invalid_server_key"))
+	{
+		return TEXT("서버 등록 정보가 만료되었습니다.");
+	}
+	if (Reason == TEXT("address_taken"))
+	{
+		return TEXT("이미 다른 사용자가 연 방의 주소입니다.");
+	}
 	return TEXT("서버 오류가 발생했습니다.");
 }
 
 void UDataGameInstanceSubsystem::RequestLogin(const FString& InID, const FString& InPW)
+{
+	SendLoginRequest(InID, InPW, FString(), 0);
+}
+
+void UDataGameInstanceSubsystem::RequestLoginForServer(
+	const FString& InID, const FString& InPW,
+	const FString& InServerIP, int32 InServerPort)
+{
+	SendLoginRequest(InID, InPW, InServerIP, InServerPort);
+}
+
+void UDataGameInstanceSubsystem::SendLoginRequest(
+	const FString& InID, const FString& InPW,
+	const FString& InServerIP, int32 InServerPort)
 {
 	if (bRequestInFlight)
 	{
@@ -47,6 +73,13 @@ void UDataGameInstanceSubsystem::RequestLogin(const FString& InID, const FString
 	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("user_id"), InID);
 	Body->SetStringField(TEXT("passwd"), InPW);
+
+	// 주소가 비어 있으면 아예 넣지 않는다. 서버 쪽에서 선택 항목으로 다룬다.
+	if (!InServerIP.IsEmpty())
+	{
+		Body->SetStringField(TEXT("server_ip"), InServerIP);
+		Body->SetNumberField(TEXT("server_port"), InServerPort > 0 ? InServerPort : 7777);
+	}
 
 	// 응답이 늦는 동안 PIE가 멈추면 서브시스템은 사라지지만 요청은 살아남는다. 약한 참조로 잡는다.
 	TWeakObjectPtr<UDataGameInstanceSubsystem> WeakThis(this);
