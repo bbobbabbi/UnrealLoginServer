@@ -144,6 +144,22 @@ def case7_list_contains_server():
           "status=%d body=%s" % (r.status_code, r.text))
 
 
+def case8_login_with_registered_server():
+    r = post("/login", {"user_id": USER_ID, "passwd": PASSWD,
+                        "server_ip": SERVER_IP, "server_port": SERVER_PORT})
+    ok = r.status_code == 200 and r.json().get("result") == "ok"
+    check("8. 등록된 주소로 로그인", ok,
+          "status=%d body=%s" % (r.status_code, r.text))
+
+
+def case9_login_with_unknown_server():
+    r = post("/login", {"user_id": USER_ID, "passwd": PASSWD,
+                        "server_ip": UNKNOWN_IP, "server_port": SERVER_PORT})
+    ok = r.status_code == 404 and r.json().get("reason") == "server_not_found"
+    check("9. 미등록 주소로 로그인 거부", ok,
+          "status=%d body=%s" % (r.status_code, r.text))
+
+
 def main():
     print("대상 서버: " + BASE)
     print("테스트 계정: " + USER_ID)
@@ -166,6 +182,8 @@ def main():
     case6_register_wrong_password()
     case6_1_register_address_taken()
     case7_list_contains_server()
+    case8_login_with_registered_server()
+    case9_login_with_unknown_server()
 
     print("-" * 48)
     if failures:

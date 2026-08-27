@@ -102,6 +102,7 @@ def login():
         body = request.get_json(silent=True) or {}
         user_id = (body.get("user_id") or "").strip()
         passwd = body.get("passwd") or ""
+        server_ip = (body.get("server_ip") or "").strip()
 
         if not user_id or not passwd:
             return fail("bad_request", 400)
@@ -110,11 +111,27 @@ def login():
         try:
             with conn.cursor() as cur:
                 row = find_user(cur, user_id, passwd)
+                if row is None:
+                    return fail("invalid_login", 401)
+
+                # 계정 확인이 먼저다. 비밀번호가 틀렸는데 server_not_found가
+                # 돌아오면 사용자가 원인을 잘못 짚는다.
+                if server_ip:
+                    try:
+                        server_port = int(body.get("server_port") or DEFAULT_GAME_PORT)
+                    except (TypeError, ValueError):
+                        return fail("bad_request", 400)
+
+                    delete_stale_servers(cur)
+                    cur.execute(
+                        "SELECT idx FROM game_servers WHERE ip = %s AND port = %s",
+                        (server_ip, server_port),
+                    )
+                    if cur.fetchone() is None:
+                        return fail("server_not_found", 404)
+            conn.commit()
         finally:
             conn.close()
-
-        if row is None:
-            return fail("invalid_login", 401)
 
         return jsonify({
             "result": "ok",
