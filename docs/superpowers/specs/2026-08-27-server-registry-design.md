@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS game_servers (
 
 **`server_key`를 둔다.** 하트비트와 등록 해제를 주소만으로 받으면 아무나 남의 방을 죽일 수 있다. 등록 시 `secrets.token_hex(16)`으로 32자 키를 발급하고 이후 요청은 이 키로 식별한다.
 
-**`UNIQUE (ip, port)`.** 같은 주소로 재등록하면 `ON DUPLICATE KEY UPDATE`로 기존 행을 덮어쓴다. PIE를 껐다 켜서 같은 PC가 다시 방을 열 때 유령 행이 남지 않는다.
+**`UNIQUE (ip, port)`.** 같은 주소로 재등록하면 `ON DUPLICATE KEY UPDATE`로 기존 행을 덮어쓴다. PIE를 껐다 켜서 같은 PC가 다시 방을 열 때 유령 행이 남지 않는다. 덮어쓰는 것은 같은 계정의 재등록뿐이다 — 다른 계정이면 `/server/register`가 소유권 확인 단계에서 409 `address_taken`으로 막는다 (§5).
 
 **`VARCHAR(45)`.** IPv6 최대 표기 길이를 담을 수 있는 값이다.
 
@@ -109,6 +109,7 @@ DELETE FROM game_servers WHERE last_heartbeat < NOW() - INTERVAL 30 SECOND;
 |---|---|---|
 | `server_not_found` | 404 | 그 주소에 열린 방이 없다 |
 | `invalid_server_key` | 404 | 그 키에 해당하는 방이 없다 |
+| `address_taken` | 409 | 다른 계정이 이미 연 살아 있는 방의 주소다 |
 
 ### POST /server/register
 
@@ -117,12 +118,15 @@ DELETE FROM game_servers WHERE last_heartbeat < NOW() - INTERVAL 30 SECOND;
 1. 네 값이 모두 있는지 확인 → 없으면 400 `bad_request`
 2. 계정 확인 (`/login`과 같은 조회문) → 실패 시 401 `invalid_login`
 3. 만료된 행 삭제
-4. `server_key = secrets.token_hex(16)`
-5. `INSERT ... ON DUPLICATE KEY UPDATE host_user_id, server_key, last_heartbeat`
+4. `(ip, port)`에 남아 있는 행의 `host_user_id`가 호출자와 다르면 409 `address_taken`
+5. `server_key = secrets.token_hex(16)`
+6. `INSERT ... ON DUPLICATE KEY UPDATE host_user_id, server_key, last_heartbeat`
 
 응답: `{"result": "ok", "server_key": "..."}`
 
 비밀번호를 받는 이유는 방장 닉네임을 목록에 실으려면 그 계정의 소유자임을 확인해야 하기 때문이다. 확인이 없으면 아무나 남의 이름으로 방을 열 수 있다.
+
+만료 행을 지운 뒤에도 남아 있는 행은 살아 있는 방이다. 이 확인이 없으면 로그인만 통과하면 아무나 남의 방 주소를 자기 것으로 덮어쓸 수 있어, `server_key`가 소유권 식별자로서 의미를 잃는다. 같은 계정의 재등록은 계속 허용된다 — PIE를 껐다 켜면 같은 PC가 같은 주소로 다시 여는 것이 정상 동작이다.
 
 ### POST /server/heartbeat
 
@@ -407,6 +411,10 @@ WebServerURL=http://127.0.0.1:5000
 
 **하트비트가 게임 인스턴스에 묶여 있다.** 프로세스가 갑자기 끝나면 등록 해제 요청이 나가지 못한다. TTL이 대신 처리한다.
 
+**하트비트 키를 잃은 채 서버가 살아 있을 수 있다.** 웹 서버가 재시작되거나 일시적인 네트워크 문제로 TTL이 지나 행이 지워지면, 호스트는 `invalid_server_key`를 받고 하트비트를 멈춘다. 그런데 리슨 서버 자체는 계속 돌고 있다 — 아무 목록에도 뜨지 않는 방이 된다. 재등록을 시도하지 않으며, 그 시점에 호스트는 이미 Lobby에 있어 알릴 화면도 없다. 로그에만 남는다.
+
+**경기가 시작돼도 방이 목록에 남는다.** Lobby에서 `ServerTravel`로 게임 맵에 들어가도 게임 인스턴스와 하트비트는 살아남으므로, 방은 계속 "열려 있음"으로 광고된다. 진행 중인 경기에 난입을 허용할지는 이 설계가 다루지 않은 제품 결정이다.
+
 ## 10. 테스트 계획
 
 ### 웹 서버 — `Server/test_api.py` 확장
@@ -441,8 +449,10 @@ WebServerURL=http://127.0.0.1:5000
 4. 선택 → Connect → 접속되는지
 5. PC A의 게임 종료 → PC B에서 새로고침 → 30초 안에 사라지는지
 6. 존재하지 않는 IP를 직접 입력 → Connect → `해당 서버를 찾을 수 없습니다`
+7. PC A를 작업 관리자로 강제 종료 (행이 TTL까지 남는다) → 30초 안에 PC B에서 그 방에 Connect
+   → 로그인은 성공, 접속은 실패, Title 버튼이 되돌아오고 "서버에 접속하지 못했습니다."가 뜨는지
 
-5번이 TTL을, 6번이 검증을 확인한다.
+5번이 TTL을, 6번이 검증을, 7번이 접속 실패 처리를 확인한다.
 
 ## 11. README
 
@@ -452,7 +462,7 @@ WebServerURL=http://127.0.0.1:5000
 - **웹 서버 실행** — MySQL 준비, `schema.sql` 적용, `pip install -r requirements.txt`, `python Server/app.py`
 - **웹 서버 주소 바꾸기** — `Config/DefaultGame.ini`의 `WebServerURL`, `ipconfig`로 IP 확인, 같은 PC면 `127.0.0.1` 유지
 - **방화벽** — 웹 서버 TCP 5000, 언리얼 리슨 서버 UDP 7777. 막히면 목록은 보이는데 접속만 안 되는 증상
-- **동작 확인** — 위 6단계
+- **동작 확인** — 위 7단계
 - **문제 해결** — 등록 IP가 이상할 때(가상 어댑터), 방이 목록에 안 뜰 때, 죽은 방이 남아 있을 때(최대 30초)
 
 ## 12. 산출물
