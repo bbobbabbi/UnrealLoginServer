@@ -59,6 +59,13 @@ FString UServerRegistrySubsystem::GetRegisteredAddress() const
 
 void UServerRegistrySubsystem::RegisterServer(const FString& UserID, const FString& Passwd)
 {
+	// 이미 열었거나 요청이 나가 있으면 무시한다. 두 번 등록되면 먼저 도착한 쪽이
+	// 하트비트를 받지 못한 채 남아 TTL로 사라진다.
+	if (bRegisterInFlight || IsHosting())
+	{
+		return;
+	}
+
 	const FString BaseUrl = GetWebServerURL();
 	if (BaseUrl.IsEmpty())
 	{
@@ -79,6 +86,8 @@ void UServerRegistrySubsystem::RegisterServer(const FString& UserID, const FStri
 	Body->SetStringField(TEXT("ip"), LocalIP);
 	Body->SetNumberField(TEXT("port"), DefaultGamePort);
 
+	bRegisterInFlight = true;
+
 	TWeakObjectPtr<UServerRegistrySubsystem> WeakThis(this);
 
 	WebApi::PostJson(BaseUrl, TEXT("/server/register"), Body,
@@ -89,6 +98,7 @@ void UServerRegistrySubsystem::RegisterServer(const FString& UserID, const FStri
 			{
 				return;
 			}
+			Self->bRegisterInFlight = false;
 
 			if (!bOk)
 			{
@@ -97,7 +107,15 @@ void UServerRegistrySubsystem::RegisterServer(const FString& UserID, const FStri
 				return;
 			}
 
-			Json->TryGetStringField(TEXT("server_key"), Self->ServerKey);
+			FString NewKey;
+			if (!Json->TryGetStringField(TEXT("server_key"), NewKey) || NewKey.IsEmpty())
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[Registry] 등록 응답에 server_key가 없다."));
+				Self->OnRegisterResult.Broadcast(false, TEXT("서버 오류가 발생했습니다."));
+				return;
+			}
+
+			Self->ServerKey = NewKey;
 			Self->RegisteredIP = LocalIP;
 			Self->RegisteredPort = DefaultGamePort;
 

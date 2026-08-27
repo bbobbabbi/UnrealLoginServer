@@ -72,6 +72,9 @@ private:
 
 	static constexpr float HeartbeatIntervalSeconds = 10.f;
 
+	/** 등록 요청 하나가 끝나기 전에 다음 요청이 나가는 것을 막는다. */
+	bool bRegisterInFlight = false;
+
 	FString ServerKey;
 	FString RegisteredIP;
 	int32 RegisteredPort = DefaultGamePort;
