@@ -21,6 +21,9 @@ PASSWD = "pw1234"
 WRONG_PASSWD = "pw9999"
 NICKNAME = "테스트닉"
 
+OTHER_USER_ID = "test_other_" + SUFFIX
+OTHER_NICKNAME = "다른닉"
+
 # RFC 5737 문서화 예약 대역. 실제 장비 주소와 겹치지 않는다.
 SERVER_IP = "203.0.113.10"
 SERVER_IP2 = "203.0.113.11"
@@ -111,6 +114,22 @@ def case6_register_wrong_password():
           "status=%d body=%s" % (r.status_code, r.text))
 
 
+def case6_1_register_address_taken():
+    # 두 번째 계정을 만들어, 케이스 5가 등록한 주소를 가로채려 시도한다.
+    signup = post("/signup", {"user_id": OTHER_USER_ID, "passwd": PASSWD,
+                              "nickname": OTHER_NICKNAME})
+    if signup.status_code != 200:
+        check("6-1. 다른 계정이 남의 주소를 가로채지 못함", False,
+              "보조 계정 생성 실패 status=%d body=%s" % (signup.status_code, signup.text))
+        return
+
+    r = post("/server/register",
+             {"user_id": OTHER_USER_ID, "passwd": PASSWD, "ip": SERVER_IP, "port": SERVER_PORT})
+    ok = r.status_code == 409 and r.json().get("reason") == "address_taken"
+    check("6-1. 다른 계정이 남의 주소를 가로채지 못함", ok,
+          "status=%d body=%s" % (r.status_code, r.text))
+
+
 def main():
     print("대상 서버: " + BASE)
     print("테스트 계정: " + USER_ID)
@@ -131,6 +150,7 @@ def main():
         sys.exit(1)
 
     case6_register_wrong_password()
+    case6_1_register_address_taken()
 
     print("-" * 48)
     if failures:

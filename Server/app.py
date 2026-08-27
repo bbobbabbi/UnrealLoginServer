@@ -152,6 +152,16 @@ def register_server():
 
                 delete_stale_servers(cur)
 
+                # 살아 있는 남의 방 주소를 가로채지 못하게 막는다.
+                # 이 확인이 있어야 server_key가 소유권 식별자로서 의미를 갖는다.
+                cur.execute(
+                    "SELECT host_user_id FROM game_servers WHERE ip = %s AND port = %s",
+                    (ip, port),
+                )
+                existing = cur.fetchone()
+                if existing is not None and existing["host_user_id"] != user_id:
+                    return fail("address_taken", 409)
+
                 # 같은 주소로 다시 열면 행을 늘리지 않고 덮어쓴다.
                 cur.execute(
                     "INSERT INTO game_servers"
