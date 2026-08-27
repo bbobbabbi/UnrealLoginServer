@@ -227,6 +227,21 @@ def case14_login_after_unregister():
           "status=%d body=%s" % (r.status_code, r.text))
 
 
+def case15_ttl_expiry():
+    r = post("/server/register",
+             {"user_id": USER_ID, "passwd": PASSWD, "ip": SERVER_IP, "port": SERVER_PORT})
+    if r.status_code != 200:
+        check("15. TTL 만료로 방 제거", False,
+              "재등록 실패 status=%d body=%s" % (r.status_code, r.text))
+        return
+
+    print("      TTL(30초) 만료를 확인하려고 35초 기다린다...")
+    time.sleep(35)
+
+    ok = count_our_rooms() == 0
+    check("15. TTL 만료로 방 제거", ok, "35초 뒤에도 목록에 남아 있다")
+
+
 def main():
     print("대상 서버: " + BASE)
     print("테스트 계정: " + USER_ID)
@@ -257,6 +272,7 @@ def main():
     case12_reregister_same_address()
     case13_unregister()
     case14_login_after_unregister()
+    case15_ttl_expiry()
 
     print("-" * 48)
     if failures:
