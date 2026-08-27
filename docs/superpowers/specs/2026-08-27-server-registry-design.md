@@ -390,7 +390,7 @@ enum class EPendingAction : uint8 { None, Connect, StartServer };
 
 ```ini
 [/Script/L20260713_Day03.DataGameInstanceSubsystem]
-WebServerURL=http://127.0.0.1:5000
+WebServerURL="http://127.0.0.1:5000"
 ```
 
 기본값은 같은 PC에서 전부 돌리는 경우다. 다른 PC에서 붙을 때 웹 서버 PC의 IP로 바꾼다.

@@ -47,10 +47,12 @@ DB 접속 정보는 `Server/app.py` 상단의 `DB_HOST` ~ `DB_NAME`에 있다.
 
 ```ini
 [/Script/L20260713_Day03.DataGameInstanceSubsystem]
-WebServerURL=http://192.168.0.10:5000
+WebServerURL="http://192.168.0.10:5000"
 ```
 
 `192.168.0.10` 자리에 **웹 서버를 돌리는 PC의 IP**를 넣는다. 게임을 실행하는 모든 PC의 ini를 같은 값으로 맞춰야 한다.
+
+**따옴표를 빼지 마라.** 언리얼 ini 파서는 `//`를 주석 시작으로 보기 때문에, 따옴표가 없으면 값이 `http:`까지만 읽히고 로그에 `[WebApi] POST http:/login`처럼 잘린 주소가 찍히면서 모든 요청이 "서버에 연결할 수 없습니다."로 실패한다.
 
 웹 서버 PC의 IP는 그 PC에서 확인한다.
 
