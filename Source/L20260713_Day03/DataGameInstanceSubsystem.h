@@ -57,14 +57,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Auth")
 	void RequestSignup(const FString& InID, const FString& InPW, const FString& InNickname);
 
+	/** 실패 사유를 화면에 띄울 한국어 문구로 바꾼다. 레지스트리도 같은 표를 쓴다. */
+	static FString ReasonToMessage(const FString& Reason);
+
 private:
 	/** 요청 하나가 끝나기 전에 다음 요청이 나가는 것을 막는다. */
 	bool bRequestInFlight = false;
-
-	void SendJsonRequest(
-		const FString& Endpoint,
-		const TSharedRef<FJsonObject>& Body,
-		TFunction<void(bool bOk, const TSharedPtr<FJsonObject>& Json, const FString& FailReason)> OnComplete);
-
-	static FString ReasonToMessage(const FString& Reason);
 };

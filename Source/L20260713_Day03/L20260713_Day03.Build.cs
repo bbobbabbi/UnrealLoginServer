@@ -17,7 +17,8 @@ public class L20260713_Day03 : ModuleRules
             "AnimGraphRuntime",
 			"UMG",
 			"HTTP",
-			"Json"
+			"Json",
+			"Sockets"
 
         });
 
