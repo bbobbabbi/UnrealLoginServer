@@ -278,10 +278,13 @@ void UTitleWidgetBase::HandleLoginResult(bool bSuccess, const FString& Message)
 	int32 Port = 0;
 	SplitAddress(ServerIP ? ServerIP->GetText().ToString() : FString(), Host, Port);
 
-	ShowStatus(FString::Printf(TEXT("%s 접속 중..."), *Host));
-	UE_LOG(LogTemp, Log, TEXT("[Title] 로그인 성공, %s 로 이동"), *Host);
+	ShowStatus(FString::Printf(TEXT("%s:%d 접속 중..."), *Host, Port));
+	UE_LOG(LogTemp, Log, TEXT("[Title] 로그인 성공, %s:%d 로 이동"), *Host, Port);
 
-	UGameplayStatics::OpenLevel(GetWorld(), FName(*Host), true, TEXT("Key=100"));
+	UGameplayStatics::OpenLevel(GetWorld(),
+		FName(*FString::Printf(TEXT("%s:%d"), *Host, Port)),
+		true,
+		TEXT("Key=100"));
 }
 
 void UTitleWidgetBase::HandleRegisterResult(bool bSuccess, const FString& Message)
@@ -305,6 +308,13 @@ void UTitleWidgetBase::HandleNetworkFailure(
 	UWorld* World, UNetDriver* NetDriver,
 	ENetworkFailure::Type FailureType, const FString& ErrorString)
 {
+	// 엔진 전역 델리게이트라 PIE 다중 인스턴스에서는 남의 실패도 들어온다.
+	// 다만 PendingNetDriver 단계의 실패는 World가 null로 오므로 그건 걸러내면 안 된다.
+	if (World && World != GetWorld())
+	{
+		return;
+	}
+
 	UE_LOG(LogTemp, Warning, TEXT("[Title] 접속 실패 %s : %s"),
 		ENetworkFailure::ToString(FailureType), *ErrorString);
 

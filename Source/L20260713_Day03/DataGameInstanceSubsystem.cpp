@@ -66,6 +66,8 @@ void UDataGameInstanceSubsystem::SendLoginRequest(
 {
 	if (bRequestInFlight)
 	{
+		// 호출자가 결과를 기다린다. 조용히 돌아가면 화면이 잠긴 채로 남는다.
+		OnLoginResult.Broadcast(false, TEXT("이전 요청을 처리 중입니다."));
 		return;
 	}
 	bRequestInFlight = true;

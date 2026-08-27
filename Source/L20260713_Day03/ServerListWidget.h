@@ -11,7 +11,6 @@ class UButton;
 class UScrollBox;
 class UServerListWidget;
 class UTextBlock;
-class UVerticalBox;
 
 /**
  * 목록의 한 줄. UButton::OnClicked는 인자를 전달하지 못하므로
