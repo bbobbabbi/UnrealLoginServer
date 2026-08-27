@@ -181,5 +181,31 @@ def register_server():
         return fail("server_error", 500)
 
 
+@app.get("/servers")
+def list_servers():
+    try:
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                delete_stale_servers(cur)
+
+                # 닉네임은 복사해두지 않고 조회 시점에 붙인다.
+                cur.execute(
+                    "SELECT s.ip, s.port, u.nickname"
+                    "  FROM game_servers s"
+                    "  JOIN users u ON u.user_id = s.host_user_id"
+                    " ORDER BY s.idx"
+                )
+                rows = cur.fetchall()
+            conn.commit()
+        finally:
+            conn.close()
+
+        return jsonify({"result": "ok", "servers": rows})
+    except Exception:
+        app.logger.exception("list_servers failed")
+        return fail("server_error", 500)
+
+
 if __name__ == "__main__":
     app.run(host=SERVER_HOST, port=SERVER_PORT)

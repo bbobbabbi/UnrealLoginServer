@@ -130,6 +130,20 @@ def case6_1_register_address_taken():
           "status=%d body=%s" % (r.status_code, r.text))
 
 
+def case7_list_contains_server():
+    r = get("/servers")
+    body = r.json() if r.status_code == 200 else {}
+    entry = find_server(body.get("servers") or [], SERVER_IP, SERVER_PORT)
+    ok = (
+        r.status_code == 200
+        and body.get("result") == "ok"
+        and entry is not None
+        and entry.get("nickname") == NICKNAME
+    )
+    check("7. 목록에 등록한 방이 닉네임과 함께 보임", ok,
+          "status=%d body=%s" % (r.status_code, r.text))
+
+
 def main():
     print("대상 서버: " + BASE)
     print("테스트 계정: " + USER_ID)
@@ -151,6 +165,7 @@ def main():
 
     case6_register_wrong_password()
     case6_1_register_address_taken()
+    case7_list_contains_server()
 
     print("-" * 48)
     if failures:
